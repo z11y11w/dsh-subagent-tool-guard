@@ -33,6 +33,7 @@ function makeWorld(options = {}) {
 
   const GLOBAL_TOOLS = options.globalTools ?? [
     'dsh_browser_open', 'dsh_browser_snapshot', 'read', 'write', 'pwsh', 'web_fetch',
+    'team_task_create', 'team_task_list',
   ]
   // preset 视角 = 全局 + preset 自己那几个（模拟 example-reader 挂了 example-tools + tool-web）
   const PRESET_TOOLS = {
@@ -167,7 +168,7 @@ await scenario('普通 fork（有 parentSession 但无 origin）不被限制', {
 })
 
 // ── 场景 3：子 agent 的 allow 必须等于「preset − global」 ────────────────────
-await scenario('子 agent 走差集算法', { presetId: 'example-reader' }, async (world) => {
+await scenario('子 agent 走差集算法', { presetId: 'example-reader', config: { teamAllow: [] } }, async (world) => {
   const agent = makeAgent('sub-1', { origin: 'subagent', delegationDepth: 1, agentPreset: 'example-reader' })
   agent.__services = world.services
   await world.ctx.__emit('agent/created', { agent })
@@ -188,8 +189,8 @@ await scenario('零工具 preset 会告警', { presetId: 'empty-preset' }, async
   agent.__services = world.services
   await world.ctx.__emit('agent/created', { agent })
   const allow = world.restrictions[0]?.filter?.allow ?? null
-  check('restriction 的 allow 是空数组', Array.isArray(allow) && allow.length === 0, JSON.stringify(allow))
-  check('日志里有零工具告警', world.logs.some(line => line.includes('自己没有声明任何工具')))
+  check('allow 里只剩 team 保底工具', Array.isArray(allow) && allow.every(n => n.startsWith('team_task_')), JSON.stringify(allow))
+  check('日志里仍有零工具告警', world.logs.some(line => line.includes('自己没有声明任何工具')))
 })
 
 // ── 场景 5：skipPresets 不施加限制 ─────────────────────────────────────────
@@ -244,7 +245,7 @@ await scenario('报告工具输出', { presetId: 'example-reader' }, async (worl
     check('restrictedAgents 计数正确', value.restrictedAgents === 1, JSON.stringify(value))
     const row = value.presets?.[0]
     check('报告里 preset 是 example-reader', row?.preset === 'example-reader')
-    check('报告里 allowCount 是 5', row?.allowCount === 5, JSON.stringify(row))
+    check('报告里 allowCount 是 7（5 个 preset 工具 + 2 个 team 保底）', row?.allowCount === 7, JSON.stringify(row))
     const text = report.output.render({}, value)
     check('render 产出了文字块', Array.isArray(text) && text[0]?.type === 'text' && text[0].text.includes('example-reader'))
   }
@@ -263,6 +264,50 @@ console.log('\n▶ 补扫已存在的子 agent（插件晚于 agent 加载）')
   check('补扫给已存在的子 agent 加了限制', world.restrictions.length === 1, `实际 ${world.restrictions.length}`)
   check('补扫算出来的 allow 同样正确', (world.restrictions[0]?.filter?.allow ?? []).includes('search_queries'))
 }
+
+// ── 11. Team 成员自动保底放行 team 工具 ───────────────────────────────────
+await scenario('Team 成员自动保底放行 team 工具', { withTeams: true, teamEnabled: true, presetId: 'example-reader' }, async (world) => {
+  const agent = makeAgent('team-1', { origin: 'subagent', delegationDepth: 1, agentPreset: 'example-reader' })
+  agent.__services = world.services
+  await world.ctx.__emit('agent/created', { agent })
+  check('产生了 restriction', world.restrictions.length > 0, `count=${world.restrictions.length} logs=${JSON.stringify(world.logs.slice(-3))}`)
+  const allow = world.restrictions[0]?.filter?.allow ?? []
+  check('保留 preset 自己的工具', allow.includes('search_topic'), JSON.stringify(allow))
+  check('额外保留 team_task_create', allow.includes('team_task_create'), JSON.stringify(allow))
+  check('额外保留 team_task_list', allow.includes('team_task_list'))
+  check('仍然没有 pwsh', !allow.includes('pwsh'), JSON.stringify(allow))
+})
+
+// ── 12. 显式 teamAllow: [] 关掉保底 ───────────────────────────────────────
+await scenario('teamAllow: [] 关掉保底', { withTeams: true, teamEnabled: true, presetId: 'example-reader', config: { teamAllow: [] } }, async (world) => {
+  const agent = makeAgent('team-2', { origin: 'subagent', agentPreset: 'example-reader' })
+  agent.__services = world.services
+  await world.ctx.__emit('agent/created', { agent })
+  const allow = world.restrictions[0]?.filter?.allow ?? []
+  check('没有 team_task_*', !allow.some(n => n.startsWith('team_task_')), JSON.stringify(allow))
+})
+
+// ── 13. teamAllow 不做 Team 判断（可见性由 when 兜底）─────────────────────
+await scenario('teamAllow 对非 Team 成员也写进 allow', { withTeams: true, teamEnabled: false }, async (world) => {
+  const agent = makeAgent('sub-3', { origin: 'subagent', agentPreset: 'example-reader' })
+  agent.__services = world.services
+  await world.ctx.__emit('agent/created', { agent })
+  const allow = world.restrictions[0]?.filter?.allow ?? []
+  // team_task_* 自带 `when: enabled(agent)`，Team 模式没开时本来就不显示，
+  // 所以可以在 allow 里提前放行；真正可见性由 when 决定。
+  check('allow 里含 team_task_*', allow.some(n => n.startsWith('team_task_')), JSON.stringify(allow))
+  check('仍保留 preset 工具', allow.includes('search_topic'))
+})
+
+// ── 14. extraAllow 额外放行全局工具 ───────────────────────────────────────
+await scenario('extraAllow 额外放行全局工具', { presetId: 'example-reader', config: { extraAllow: ['dsh_browser_*'] } }, async (world) => {
+  const agent = makeAgent('sub-4', { origin: 'subagent', agentPreset: 'example-reader' })
+  agent.__services = world.services
+  await world.ctx.__emit('agent/created', { agent })
+  const allow = world.restrictions[0]?.filter?.allow ?? []
+  check('浏览器工具被额外放行', allow.includes('dsh_browser_open'), JSON.stringify(allow))
+  check('pwsh 仍被挡', !allow.includes('pwsh'))
+})
 
 // ── 汇总 ──────────────────────────────────────────────────────────────────
 console.log(`\n${failures === 0 ? '✅ 全部通过' : `❌ ${failures} 项失败`}`)

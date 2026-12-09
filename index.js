@@ -72,6 +72,19 @@ const DEFAULTS = {
   warnOnEmptyPreset: true,
   /** 每个 agent 都打一行日志。排查时开，平时关。 */
   verbose: false,
+  /**
+   * 额外放行的全局层工具（所有子 agent 都加）。
+   * 差集只保留 preset 自己声明的工具；这里可以把"全局层但子代理确实需要"的
+   * 少数工具补回来，不必为此放宽整条限制。支持组名 / 工具名 / 通配符。
+   */
+  extraAllow: [],
+  /**
+   * Team 成员的额外放行（保底）。
+   * Team 工具（team_task_*）注册在全局层，会被差集减掉；而通过 Team 创建的子代理
+   * 又确实需要它们。这里给个默认值，主代理不用记得配也不会漏。
+   * 显式写 teamAllow: [] 可以关掉这个保底。
+   */
+  teamAllow: ['team_task_*'],
 }
 
 /** 只接受布尔，其余一律回落到默认值。 */
@@ -99,7 +112,20 @@ function readConfig(raw) {
     registerReportTool: pickBool(raw.registerReportTool, DEFAULTS.registerReportTool),
     warnOnEmptyPreset: pickBool(raw.warnOnEmptyPreset, DEFAULTS.warnOnEmptyPreset),
     verbose: pickBool(raw.verbose, DEFAULTS.verbose),
+    extraAllow: pickStringArray(raw.extraAllow, DEFAULTS.extraAllow),
+    teamAllow: pickStringArray(raw.teamAllow, DEFAULTS.teamAllow),
   }
+}
+
+/** 通配符 → 正则（支持 `*` 与 `?`）。extraAllow / teamAllow 用。 */
+function globToRegExp(pattern) {
+  let source = ''
+  for (const ch of pattern) {
+    if (ch === '*') source += '.*'
+    else if (ch === '?') source += '.'
+    else source += ch.replace(/[.+^${}()|[\]\\]/g, '\\$&')
+  }
+  return new RegExp(`^${source}$`)
 }
 
 /** 从一份工具定义列表里取名字集合（调用方保证传数组）。 */
@@ -242,11 +268,25 @@ export function apply(ctx, config) {
       presetNames = namesOf(tools.definitions(agent))
     }
 
-    const allow = []
-    for (const toolName of presetNames) {
-      if (!globalNames.has(toolName)) allow.push(toolName)
+    const contributed = [...presetNames].filter(toolName => !globalNames.has(toolName))
+    const allow = new Set(contributed)
+
+    // 额外放行：只认"实际注册过的工具名"，否则 restrict 会因 unknown 名抛错。
+    // 用两份名单的并集——全局层视角 + agent 自身视角。
+    const knownNames = new Set([...globalNames, ...namesOf(tools.definitions(agent))])
+    // teamAllow 不做 Team 判断：team_task_* 自带 `when: enabled(agent)` 条件，
+    // Team 模式没开时它们本来就不可见。而 agent/created 这一刻子代理还没挂进
+    // 树里，agentTeams.isEnabled 拿不到真正的根（会返回 false），提前判断反而漏掉。
+    for (const patterns of [cfg.extraAllow, cfg.teamAllow]) {
+      for (const pattern of patterns) {
+        const matcher = globToRegExp(pattern)
+        for (const name of knownNames) {
+          if (matcher.test(name)) allow.add(name)
+        }
+      }
     }
-    return { allow, source }
+
+    return { allow: [...allow], source, contributed: contributed.length }
   }
 
   /**
@@ -285,9 +325,11 @@ export function apply(ctx, config) {
         return
       }
 
-      const { allow, source } = await resolveAllowedNames(agent, tools, presetId)
+      const { allow, source, contributed } = await resolveAllowedNames(agent, tools, presetId)
 
-      if (allow.length === 0 && cfg.warnOnEmptyPreset) {
+      // 告警看的是「preset 自己贡献了几个」，不是最终 allow 长度——
+      // extraAllow / teamAllow 可能把 allow 填上几个，但 preset 空就是空。
+      if (contributed === 0 && cfg.warnOnEmptyPreset) {
         warn(
           `⚠️ preset "${presetId}" 自己没有声明任何工具：子 agent ${agent.id} 将被归零`
           + '（能推理、能说话，但没有任何工具）。'

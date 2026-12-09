@@ -1,6 +1,8 @@
 # dsh-subagent-tool-guard
 
-> **1.0.0**：已在真实 DSH 0.2.2-rc.3 环境完成端到端验证（判据成立、子代理工具被正确收窄、主代理不受影响）。
+[![dsh.so install](https://cdn.dsh.so/badge/install/dsh-subagent-tool-guard@0.2.2-rc.3.svg)](https://www.dsh.so/artifact/dsh-subagent-tool-guard/?ref=badge-install) [![dsh.so risk](https://cdn.dsh.so/badge/dsh-subagent-tool-guard.svg)](https://www.dsh.so/artifact/dsh-subagent-tool-guard/?ref=badge)
+
+> **1.0.1**：已在真实 DSH 0.2.2-rc.3 环境完成端到端验证（判据成立、子代理工具被正确收窄、主代理不受影响）。
 
 子代理只能看见**它自己 preset 声明的工具**；从全局层和祖先层继承来的一律移除。主代理一行不动。
 
@@ -70,12 +72,19 @@ allow = names(preset 视角可见的工具) - names(全局层可见的工具)
   name: dsh-subagent-tool-guard
   config:
     enabled: true
-    skipPresets: []          # 这些 preset 的子代理不限制
-    restrictTeamMembers: true # Team 队友是否一起限制
-    registerReportTool: true  # 提供 subagent_tool_report
-    warnOnEmptyPreset: true   # preset 零工具时告警
+    skipPresets: []              # 这些 preset 的子代理不限制
+    restrictTeamMembers: true    # Team 队友是否一起限制
+    registerReportTool: true     # 提供 subagent_tool_report
+    warnOnEmptyPreset: true      # preset 零工具时告警
+    extraAllow: []               # 额外放行的全局层工具（所有子代理）
+    teamAllow: ["team_task_*"]   # Team 成员的额外放行（保底）
     verbose: false
 ```
+
+`extraAllow` 和 `teamAllow` 是两条「从全局层补回来」的通道。差集只保留 preset 自己声明的工具，但有些工具（比如 Team 的 `team_task_*`）挂在全局层却确实需要：
+
+- **`extraAllow`**：所有子代理都加，支持组名 / 工具名 / 通配符
+- **`teamAllow`**：只对 Team 成员工加，**默认就有 `["team_task_*"]`**——主代理不用记得配，通过 Team 创建的子代理也不会丢 team 工具。显式写 `teamAllow: []` 可以关掉这个保底
 
 ## 限制与边界
 

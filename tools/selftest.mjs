@@ -43,13 +43,16 @@ function makeWorld(options = {}) {
 
   const toolDef = (name) => ({ name, description: name, parameters: { type: 'object', properties: {} } })
 
+  const listFor = (scope) => {
+    if (scope === undefined) return GLOBAL_TOOLS.map(toolDef)
+    if (scope === 'PRESET_KEY') return PRESET_TOOLS[world.currentPreset]?.map(toolDef) ?? []
+    if (scope === 'AGENT_KEY' || typeof scope === 'object') return PRESET_TOOLS[world.currentPreset]?.map(toolDef) ?? []
+    return []
+  }
+
   const tools = {
-    definitions(scope) {
-      if (scope === undefined) return GLOBAL_TOOLS.map(toolDef)
-      if (scope === 'PRESET_KEY') return PRESET_TOOLS[world.currentPreset]?.map(toolDef) ?? []
-      if (scope === 'AGENT_KEY' || typeof scope === 'object') return PRESET_TOOLS[world.currentPreset]?.map(toolDef) ?? []
-      return []
-    },
+    // 0.3.0 起 `definitions()` 改名为 `getAll()`；modernTools 模拟 0.3.0 的形状。
+    ...(options.modernTools === true ? { getAll: listFor } : { definitions: listFor }),
     restrict(filter) {
       const record = { filter, disposed: false }
       restrictions.push(record)
@@ -307,6 +310,32 @@ await scenario('extraAllow 额外放行全局工具', { presetId: 'example-reade
   const allow = world.restrictions[0]?.filter?.allow ?? []
   check('浏览器工具被额外放行', allow.includes('dsh_browser_open'), JSON.stringify(allow))
   check('pwsh 仍被挡', !allow.includes('pwsh'))
+})
+
+// ── 15. DSH 0.3.0 的 getAll() 兼容 ────────────────────────────────────────
+await scenario('0.3.0 的 getAll() 兼容', { presetId: 'example-reader', modernTools: true }, async (world) => {
+  const agent = makeAgent('sub-5', { origin: 'subagent', agentPreset: 'example-reader' })
+  agent.__services = world.services
+  await world.ctx.__emit('agent/created', { agent })
+  const allow = world.restrictions[0]?.filter?.allow ?? []
+  check('产生了 restriction', world.restrictions.length === 1, `count=${world.restrictions.length}`)
+  check('preset 工具被保留', allow.includes('search_topic'), JSON.stringify(allow))
+  check('全局工具被挡', !allow.includes('pwsh'), JSON.stringify(allow))
+})
+
+// ── 16. tools/change 后重算白名单 ─────────────────────────────────────────
+await scenario('工具晚注册后重算白名单', { presetId: 'example-reader', modernTools: true }, async (world) => {
+  const agent = makeAgent('sub-6', { origin: 'subagent', agentPreset: 'example-reader' })
+  agent.__services = world.services
+  await world.ctx.__emit('agent/created', { agent })
+  check('初始 allow 里有 search_topic', (world.restrictions[0]?.filter?.allow ?? []).includes('search_topic'))
+
+  world.PRESET_TOOLS['example-reader'].push('late_tool')
+  await world.ctx.__emit('tools/change', {})
+  await new Promise(resolve => setTimeout(resolve, 30))
+  const allow = world.restrictions[world.restrictions.length - 1]?.filter?.allow ?? []
+  check('重算后 allow 包含 late_tool', allow.includes('late_tool'), JSON.stringify(allow))
+  check('重算后 pwsh 仍被挡', !allow.includes('pwsh'), JSON.stringify(allow))
 })
 
 // ── 汇总 ──────────────────────────────────────────────────────────────────

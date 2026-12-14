@@ -128,6 +128,18 @@ function globToRegExp(pattern) {
   return new RegExp(`^${source}$`)
 }
 
+/** DSH 0.3.0 把 `definitions()` 改名为 `getAll()`；两个版本的调用方都兼容。 */
+function hasToolLister(tools) {
+  return typeof tools?.getAll === 'function' || typeof tools?.definitions === 'function'
+}
+
+/** 读当前可见的工具定义：0.2.x 的 `definitions()` 与 0.3.x 的 `getAll()` 语义一致。 */
+function toolDefinitions(tools, scope) {
+  if (typeof tools?.getAll === 'function') return tools.getAll(scope)
+  if (typeof tools?.definitions === 'function') return tools.definitions(scope)
+  return undefined
+}
+
 /** 从一份工具定义列表里取名字集合（调用方保证传数组）。 */
 function namesOf(definitions) {
   const out = new Set()
@@ -239,7 +251,7 @@ export function apply(ctx, config) {
    * @returns {{ allow: string[], source: string }}
    */
   async function resolveAllowedNames(agent, tools, presetId) {
-    const globalNames = namesOf(tools.definitions())
+    const globalNames = namesOf(toolDefinitions(tools))
 
     let presetNames = null
     let source = 'preset-scope'
@@ -249,7 +261,7 @@ export function apply(ctx, config) {
       let lease
       try {
         lease = await presets.acquireScope(presetId)
-        presetNames = namesOf(tools.definitions(lease.key))
+        presetNames = namesOf(toolDefinitions(tools, lease.key))
       } catch (error) {
         // preset 已不在注册表里（部署换过预设）、或 acquireScope 内部失败。
         warn(`读取 preset "${presetId}" 的工具表失败，降级用 agent 视角：${safeMessage(error)}`)
@@ -265,7 +277,7 @@ export function apply(ctx, config) {
       // 降级：agent 视角 = 全局 + preset + agent 自己这层。自家这层的名字
       // 塞进 allow 会让 restrict 抛 unknown，所以调用方要能容忍失败（见 guardAgent）。
       source = 'agent-scope-fallback'
-      presetNames = namesOf(tools.definitions(agent))
+      presetNames = namesOf(toolDefinitions(tools, agent))
     }
 
     const contributed = [...presetNames].filter(toolName => !globalNames.has(toolName))
@@ -273,7 +285,7 @@ export function apply(ctx, config) {
 
     // 额外放行：只认"实际注册过的工具名"，否则 restrict 会因 unknown 名抛错。
     // 用两份名单的并集——全局层视角 + agent 自身视角。
-    const knownNames = new Set([...globalNames, ...namesOf(tools.definitions(agent))])
+    const knownNames = new Set([...globalNames, ...namesOf(toolDefinitions(tools, agent))])
     // teamAllow 不做 Team 判断：team_task_* 自带 `when: enabled(agent)` 条件，
     // Team 模式没开时它们本来就不可见。而 agent/created 这一刻子代理还没挂进
     // 树里，agentTeams.isEnabled 拿不到真正的根（会返回 false），提前判断反而漏掉。
@@ -307,7 +319,7 @@ export function apply(ctx, config) {
 
     try {
       const tools = agent.ctx?.get?.('tools')
-      if (!tools || typeof tools.restrict !== 'function' || typeof tools.definitions !== 'function') {
+      if (!tools || typeof tools.restrict !== 'function' || !hasToolLister(tools)) {
         warn(`${agent.id}: agent.ctx.tools 不可用，跳过`)
         guarded.delete(agent)
         return
@@ -381,6 +393,47 @@ export function apply(ctx, config) {
   }
 
   /**
+   * 工具注册表变了（插件晚加载、preset 层/全局层工具晚注册）之后重算白名单。
+   * allow 是创建时算好的差集；不重算会与后来注册的工具脱节。
+   */
+  let refreshTimer
+  function scheduleRefresh() {
+    if (refreshTimer !== undefined) return
+    refreshTimer = setTimeout(() => {
+      refreshTimer = undefined
+      void refreshAll()
+    }, 0)
+  }
+
+  async function refreshAll() {
+    for (const [agent, record] of [...guarded.entries()]) {
+      if (record?.pending === true) continue
+      try {
+        const tools = agent.ctx?.get?.('tools')
+        if (!tools || typeof tools.restrict !== 'function' || !hasToolLister(tools)) continue
+        const presetId = record.preset ?? readPresetId(agent)
+        if (typeof presetId !== 'string') continue
+        if (cfg.skipPresets.includes(presetId)) continue
+        const { allow, source } = await resolveAllowedNames(agent, tools, presetId)
+        const same = allow.length === record.allow.length && allow.every(name => record.allow.includes(name))
+        if (same) continue
+        if (guarded.get(agent) !== record) continue
+        const dispose = tools.restrict({ allow })
+        const old = record.dispose
+        record.dispose = dispose
+        record.allow = allow
+        if (source !== undefined) record.source = source
+        try { old?.() } catch { /* 已失效也无所谓 */ }
+        const slot = presetIndex.get(presetId)
+        if (slot !== undefined) slot.allow = allow
+        if (cfg.verbose) log(`重算 ${agent.id}（preset=${presetId}）：保留 ${allow.length} 个`)
+      } catch (error) {
+        warn(`${agent.id}: 工具变化后重算白名单失败：${safeMessage(error)}`)
+      }
+    }
+  }
+
+  /**
    * 补扫已存在的 agent。插件晚于 agent 创建才加载时（HMR / 重启恢复），
    * `agent/created` 对它们不会触发；不补扫就会出现「装完重启，老会话照样能用」
    * 的假阴性（设计初稿 R2）。
@@ -413,6 +466,7 @@ export function apply(ctx, config) {
   // 所以这里直接返回 guardAgent 的 promise（dsh-agent/src/runtime-types.ts:279-291）。
   ctx.on('agent/created', ({ agent }) => guardAgent(agent))
   ctx.on('agent/disposed', ({ agent }) => releaseAgent(agent))
+  ctx.on('tools/change', () => { scheduleRefresh() }, { global: true })
 
   // ── 报告工具（只读）─────────────────────────────────────────────────────
   if (cfg.registerReportTool) {
@@ -455,6 +509,10 @@ export function apply(ctx, config) {
 
   // ── 卸载时统一收回 ──────────────────────────────────────────────────────
   ctx.effect(() => () => {
+    if (refreshTimer !== undefined) {
+      clearTimeout(refreshTimer)
+      refreshTimer = undefined
+    }
     for (const record of guarded.values()) {
       try { record?.dispose?.() } catch { /* 逐个吞 */ }
     }

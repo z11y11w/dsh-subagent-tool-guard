@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.3 — 2026-12-15
+
+- **适配 DSH 0.3.0**：`ctx.tools.definitions()` 改名为 `ctx.tools.getAll()`。旧代码的守卫 `typeof tools.definitions !== 'function'` 在新版本上为真，导致**所有子代理都被「跳过」、白名单完全失效**（子代理拿到全部全局工具）。现在 `getAll()` 优先、`definitions()` 回退。
+- **监听 `tools/change` 重算白名单**：preset / 全局层有工具晚注册时，重建 allow 名单（工具变化就补上；不变的跳过，避免自激）。
+
 ## 1.0.2 — 2026-12-06
 
 - **新增 `extraAllow`**：把「挂在全局层、但子代理确实需要」的工具补回白名单，不必为此放宽整条限制。支持组名 / 工具名 / 通配符。

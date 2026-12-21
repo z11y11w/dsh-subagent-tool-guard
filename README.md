@@ -1,8 +1,8 @@
 # dsh-subagent-tool-guard
 
-[![dsh.so install](https://cdn.dsh.so/badge/install/dsh-subagent-tool-guard@0.2.2-rc.3.svg)](https://www.dsh.so/artifact/dsh-subagent-tool-guard/?ref=badge-install) [![dsh.so risk](https://cdn.dsh.so/badge/dsh-subagent-tool-guard.svg)](https://www.dsh.so/artifact/dsh-subagent-tool-guard/?ref=badge)
+[![dsh.so install](https://cdn.dsh.so/badge/install/dsh-subagent-tool-guard@0.3.0-rc.1.svg)](https://www.dsh.so/artifact/dsh-subagent-tool-guard/?ref=badge-install) [![dsh.so risk](https://cdn.dsh.so/badge/dsh-subagent-tool-guard.svg)](https://www.dsh.so/artifact/dsh-subagent-tool-guard/?ref=badge)
 
-> **1.0.1**：已在真实 DSH 0.2.2-rc.3 环境完成端到端验证（判据成立、子代理工具被正确收窄、主代理不受影响）。
+> **1.0.4**：子代理只保留自己 preset 声明的工具，主代理不受影响。兼容 DSH 0.2.x 与 0.3.x。
 
 子代理只能看见**它自己 preset 声明的工具**；从全局层和祖先层继承来的一律移除。主代理一行不动。
 
@@ -31,6 +31,19 @@ Host-only bundle，没有构建步骤、没有运行时依赖、不联网。
 
 装好之后，子代理只能用它自己 preset 里声明的工具；主代理完全不受影响。
 
+## 兼容性
+
+| 项 | 说明 |
+|---|---|
+| 声明范围（`package.json` → `engines.dsh`） | `>=0.2.2-rc.3 <0.4.0-0`（0.2.2-rc.3 起、0.4.0 之前） |
+| DSH 0.2.x | 使用 `ctx.tools.definitions()` |
+| DSH 0.3.x | 使用 `ctx.tools.getAll()`（0.3.0 起 `definitions()` 改名），代码自动检测，谁存在用谁 |
+| 工具注册变化 | 监听 `tools/change`，工具晚注册后重算白名单（1.0.3 起） |
+| dsh.so 的 L5 实测（历史版本） | `0.2.2-rc.3`、`0.2.2-rc.5`、`0.2.3-alpha.2`、`0.2.3-alpha.4`、`0.3.0-rc.1` |
+| 本机验证 | `0.3.0-rc.2`、`0.3.0-rc.4`（1.0.3 / 1.0.4） |
+
+dsh.so 的实测矩阵只显示真正测过的组合；没列出来的版本代表未实测，不代表不兼容。
+
 ## 它怎么工作
 
 `tools.restrict()` 是 DSH 提供的唯一"减法"接口。但直接用 `allow: []`（继承归零）会把 preset 自己的工具一起挡掉——**这也是本插件存在的第一原因**：
@@ -43,7 +56,7 @@ Host-only bundle，没有构建步骤、没有运行时依赖、不联网。
 allow = names(preset 视角可见的工具) - names(全局层可见的工具)
 ```
 
-- `tools.definitions()` 是 DSH 的 public API：不传 scope 是全局层视角，传 preset 的 scope key 是「全局 + 该 preset」视角
+- `tools.getAll(scope)`（DSH 0.3.x；0.2.x 为 `tools.definitions(scope)`）是 DSH 的 public API：不传 scope 是全局层视角，传 preset 的 scope key 是「全局 + 该 preset」视角
 - preset 的 scope key 通过 `agentPresets.acquireScope(presetId)` 借出，用完立即归还
 - 差集天然免疫"将来全局层又装了新工具"——新工具不在 allow 里，就进不来
 
@@ -136,7 +149,7 @@ $env:ELECTRON_RUN_AS_NODE = '1'
 | `<DSH_APP_ASAR>` | Desktop 版 `app.asar` | 在 `<DSH_INSTALL_DIR>` 往上找 `resources/app.asar` |
 | `<profile>` | 你的 profile 名 | 环境变量 `$env:DSH_PROFILE` |
 
-所有源码引用按 DSH **0.2.2-rc.3** 的随包源码核对过行号；换版本后行号可能漂移。
+所有源码引用按 DSH **0.2.2-rc.3** 的随包源码核对过行号；DSH 0.3.0 起 `ctx.tools.definitions()` 改名为 `ctx.tools.getAll()`（代码已兼容两者）。换版本后行号可能漂移。
 
 ## 相关插件
 

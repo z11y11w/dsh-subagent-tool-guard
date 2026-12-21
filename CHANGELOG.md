@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.4 — 2026-12-21
+
+- 兼容性声明写准：`engines.dsh` 由 `>=0.2.2-rc.3` 收紧为 `>=0.2.2-rc.3 <0.4.0-0`。
+- README 增加「兼容性」一节，说明 DSH 0.2.x（`tools.definitions()`）/ 0.3.x（`tools.getAll()`）双兼容、`tools/change` 重算与 dsh.so 实测版本；旧版本号（1.0.1）与旧验证描述更新为 1.0.4 / 0.3.0-rc.4；dsh.so 安装徽章更新到 `0.3.0-rc.1`。
+
 ## 1.0.3 — 2026-12-15
 
 - **适配 DSH 0.3.0**：`ctx.tools.definitions()` 改名为 `ctx.tools.getAll()`。旧代码的守卫 `typeof tools.definitions !== 'function'` 在新版本上为真，导致**所有子代理都被「跳过」、白名单完全失效**（子代理拿到全部全局工具）。现在 `getAll()` 优先、`definitions()` 回退。

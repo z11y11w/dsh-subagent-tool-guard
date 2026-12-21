@@ -1,6 +1,6 @@
 {
   "name": "dsh-subagent-tool-guard",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "private": true,
   "description": "Restrict subagent tool visibility to the tools its own agent preset declares; inherited global tools are removed. Main agents are untouched.",
   "type": "module",
@@ -19,7 +19,7 @@
     "icon.svg"
   ],
   "engines": {
-    "dsh": ">=0.2.2-rc.3"
+    "dsh": ">=0.2.2-rc.3 <0.4.0-0"
   },
   "dsh": {
     "bundle": {

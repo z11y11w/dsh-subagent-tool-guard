@@ -2,15 +2,13 @@
 
 [![dsh.so install](https://cdn.dsh.so/badge/install/dsh-subagent-tool-guard@0.3.0-rc.1.svg)](https://www.dsh.so/artifact/dsh-subagent-tool-guard/?ref=badge-install) [![dsh.so risk](https://cdn.dsh.so/badge/dsh-subagent-tool-guard.svg)](https://www.dsh.so/artifact/dsh-subagent-tool-guard/?ref=badge)
 
-> **1.0.4**：子代理只保留自己 preset 声明的工具，主代理不受影响。兼容 DSH 0.2.x 与 0.3.x。
+> **1.0.5**：子代理只保留自己 preset 声明的工具，主代理不受影响。兼容 DSH 0.2.x 与 0.3.x。
 
-子代理只能看见**它自己 preset 声明的工具**；从全局层和祖先层继承来的一律移除。主代理一行不动。
-
-## 为什么需要它
+## 它解决什么问题
 
 DSH 里，一个 agent 能看到的工具 = **全局层 + 祖先层 + 自己这层**。而 agent preset 里的插件行是挂在一个独立的 standing scope 上的，对 agent 而言属于「继承来的」。结果是：
 
-> 一个只装了两个 B 站工具的 preset，派出去的子代理照样能用浏览器、任务看板、文件系统——全套全局工具。
+> 一个只声明了两个 B 站工具的 preset，派出去的子代理照样能用浏览器、任务看板、GitHub、文件系统——全套全局工具。
 
 主代理还好，有人在看着、能喊停。子代理在后台跑，没人盯着，这就是问题。
 
@@ -20,16 +18,34 @@ DSH 里，一个 agent 能看到的工具 = **全局层 + 祖先层 + 自己这�
 - 子代理（`subagent` / `subagent_fork` / 任何后台派发的）：严格白名单
 - Team 队友：在 DSH 内部同样是 subagent，默认一起限制
 
+## 前后对比
+
+| | 启用前 | 启用后 |
+|---|---|---|
+| 子代理能看到的工具 | preset 自己声明的 + 全局层/祖先层继承来的全部工具（浏览器、GitHub、文件系统……） | 只剩 preset 自己声明的工具（+ 你显式放行的 `extraAllow`、Team 默认的 `teamAllow`） |
+| 主代理 | 全部工具 | 一行不动 |
+| 新装一个全局工具插件 | 所有子代理自动看得见 | 子代理看不见（不在白名单里） |
+
+用 `subagent_tool_report` 可以直接看到每个子代理实际保留了几个工具。本机实测：有的子代理只保留 4 个工具（`team_task_*`），有的 preset 保留 36 个——严格程度 = 那个 preset 装了什么。
+
 ## 安装
 
-Host-only bundle，没有构建步骤、没有运行时依赖、不联网。
+**方式一：命令行（推荐）**
+
+```powershell
+dsh plugin --profile web add github:z11y11w/dsh-subagent-tool-guard
+```
+
+可加 `#v1.0.5` 锁定版本。装完重启 DSH。
+
+**方式二：DSH 插件页面**
 
 1. 打开 DSH 的 **插件** 页面
 2. **添加插件** → 选本地目录 → 选本仓库根目录
 3. 确认插件行出现且为启用状态
 4. 重启 DSH
 
-装好之后，子代理只能用它自己 preset 里声明的工具；主代理完全不受影响。
+装好之后，子代理只能用它自己 preset 里声明的工具；主代理完全不受影响。Host-only bundle，没有构建步骤、没有运行时依赖、不联网。
 
 ## 兼容性
 
@@ -154,6 +170,16 @@ $env:ELECTRON_RUN_AS_NODE = '1'
 ## 相关插件
 
 - **[dsh-context-slimmer](https://github.com/z11y11w/dsh-context-slimmer)** —— 管**主代理**的工具分组：把不常用的工具按组收起来，模型需要时自己展开，省每轮的工具定义 token。两个插件各管一边（这个管子代理，那个管主代理），可以同时装。
+
+## 反馈
+
+- **Bug / 功能建议**：[开 Issue](https://github.com/z11y11w/dsh-subagent-tool-guard/issues/new)
+- **真实使用评价**：欢迎带上环境信息——DSH 版本、你的 preset 配置、`subagent_tool_report` 的输出、哪些工具被收掉或漏掉、遇到的问题。
+- 不好用的地方也尽管说，越具体越有用。
+
+## 收录声明
+
+本项目授权 [DSH Plugin](https://dsh-plugin.org/) 收录本仓库，并在该站展示插件信息。
 
 ## 许可
 

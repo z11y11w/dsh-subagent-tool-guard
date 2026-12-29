@@ -51,12 +51,12 @@ dsh plugin --profile web add github:z11y11w/dsh-subagent-tool-guard
 
 | 项 | 说明 |
 |---|---|
-| 声明范围（`package.json` → `engines.dsh`） | `>=0.2.2-rc.3 <0.4.0-0`（0.2.2-rc.3 起、0.4.0 之前） |
+| 声明范围（`package.json` → `engines.dsh`） | `>=0.2.2-rc.3 <0.5.0-0`（0.2.2-rc.3 起、0.5.0 之前） |
 | DSH 0.2.x | 使用 `ctx.tools.definitions()` |
-| DSH 0.3.x | 使用 `ctx.tools.getAll()`（0.3.0 起 `definitions()` 改名），代码自动检测，谁存在用谁 |
+| DSH 0.3.x / 0.4.x | 使用 `ctx.tools.getAll()`（0.3.0 起 `definitions()` 改名），代码自动检测，谁存在用谁；0.4.0-rc.1 仍保留 `tools.restrict`、`tools/change`、`agent/created`（串行 await）与 `agentPresets.acquireScope/composedPreset` |
 | 工具注册变化 | 监听 `tools/change`，工具晚注册后重算白名单（1.0.3 起） |
 | dsh.so 的 L5 实测（历史版本） | `0.2.2-rc.3`、`0.2.2-rc.5`、`0.2.3-alpha.2`、`0.2.3-alpha.4`、`0.3.0-rc.1` |
-| 本机验证 | `0.3.0-rc.2`、`0.3.0-rc.4`（1.0.3 / 1.0.4） |
+| 本机验证 | `0.3.0-rc.2`、`0.3.0-rc.4`（1.0.3 / 1.0.4）、`0.4.0-rc.1`（1.0.5：新子代理 `agent/created` 即受限，`subagent_tool_report` 报告 preset cordis 保留 35 个工具） |
 
 dsh.so 的实测矩阵只显示真正测过的组合；没列出来的版本代表未实测，不代表不兼容。
 
@@ -72,7 +72,7 @@ dsh.so 的实测矩阵只显示真正测过的组合；没列出来的版本代�
 allow = names(preset 视角可见的工具) - names(全局层可见的工具)
 ```
 
-- `tools.getAll(scope)`（DSH 0.3.x；0.2.x 为 `tools.definitions(scope)`）是 DSH 的 public API：不传 scope 是全局层视角，传 preset 的 scope key 是「全局 + 该 preset」视角
+- `tools.getAll(scope)`（DSH 0.3.x / 0.4.x；0.2.x 为 `tools.definitions(scope)`）是 DSH 的 public API：不传 scope 是全局层视角，传 preset 的 scope key 是「全局 + 该 preset」视角
 - preset 的 scope key 通过 `agentPresets.acquireScope(presetId)` 借出，用完立即归还
 - 差集天然免疫"将来全局层又装了新工具"——新工具不在 allow 里，就进不来
 
